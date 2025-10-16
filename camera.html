@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Camera Capture</title>
+  <style>
+    body { font-family: sans-serif; display:flex; flex-direction:column; gap:8px; align-items:center; padding:12px; }
+    video { width:100%; max-width:480px; border-radius:8px; background:#000; }
+    canvas { display:none; }
+    .controls { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+    button { padding:8px 12px; border-radius:6px; }
+    img { max-width:100%; border-radius:8px; margin-top:8px; }
+  </style>
+</head>
+<body>
+  <h1>Camera Capture</h1>
+  <video id="preview" autoplay playsinline></video>
+  <canvas id="canvas"></canvas>
+
+  <div class="controls">
+    <button id="btnCapture">Chụp</button>
+    <button id="btnSwitch">Chuyển camera</button>
+    <button id="btnToggleTorch">Bật/Tắt đèn</button>
+    <a id="downloadLink" style="display:none">Tải ảnh</a>
+  </div>
+
+  <img id="photo" alt="Ảnh đã chụp" />
+
+  <script>
+    const video = document.getElementById('preview');
+    const canvas = document.getElementById('canvas');
+    const photoImg = document.getElementById('photo');
+    const btnCapture = document.getElementById('btnCapture');
+    const btnSwitch = document.getElementById('btnSwitch');
+    const btnToggleTorch = document.getElementById('btnToggleTorch');
+    const downloadLink = document.getElementById('downloadLink');
+
+    let stream = null;
+    let useFacingMode = 'environment'; // 'environment' hoặc 'user'
+    let currentTrack = null;
+    let imageCapture = null;
+    let torchOn = false;
+
+    async function startCamera() {
+      if (stream) {
+        // stop existing tracks
+        stream.getTracks().forEach(t => t.stop());
+      }
+
+      const constraints = {
+        audio: false,
+        video: {
+          facingMode: useFacingMode,
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        }
+      };
+
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        video.srcObject = stream;
+        currentTrack = stream.getVideoTracks()[0];
+
+        // ImageCapture cho control nâng cao (zoom, torch...), chưa có ở mọi trình duyệt
+        try {
+          imageCapture = new ImageCapture(currentTrack);
+        } catch (e) {
+          imageCapture = null;
+        }
+
+        // kiểm tra hỗ trợ torch
+        const capabilities = currentTrack.getCapabilities ? currentTrack.getCapabilities() : {};
+        btnToggleTorch.disabled = !capabilities.torch;
+        torchOn = false;
+        btnToggleTorch.textContent = capabilities.torch ? 'Bật đèn' : 'Đèn không hỗ trợ';
+      } catch (err) {
+        alert('Không thể truy cập camera: ' + err.message);
+      }
+    }
+
+    btnCapture.addEventListener('click', async () => {
+      // chụp frame video: dùng canvas
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+      photoImg.src = dataUrl;
+
+      // tạo link tải
+      downloadLink.href = dataUrl;
+      downloadLink.download = 'photo.jpg';
+      downloadLink.style.display = 'inline';
+      downloadLink.textContent = 'Tải hình';
+    });
+
+    btnSwitch.addEventListener('click', async () => {
+      useFacingMode = (useFacingMode === 'environment') ? 'user' : 'environment';
+      await startCamera();
+    });
+
+    btnToggleTorch.addEventListener('click', async () => {
+      if (!currentTrack) return;
+      const capabilities = currentTrack.getCapabilities ? currentTrack.getCapabilities() : {};
+      if (!capabilities.torch) {
+        alert('Torch không hỗ trợ trên camera này.');
+        return;
+      }
+      try {
+        torchOn = !torchOn;
+        await currentTrack.applyConstraints({ advanced: [{ torch: torchOn }] });
+        btnToggleTorch.textContent = torchOn ? 'Tắt đèn' : 'Bật đèn';
+      } catch (e) {
+        alert('Không thể thay đổi torch: ' + e.message);
+      }
+    });
+
+    // bắt đầu khi load
+    startCamera();
+  </script>
+</body>
+</html>
